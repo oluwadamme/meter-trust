@@ -72,7 +72,7 @@ The peer and balance checks learn only from 15 days of normal history (days 0-14
 A gradient-boosted tree model (scikit-learn `HistGradientBoostingClassifier`) looks at each meter at each step and picks one of the five classes. It sees only what an operator would have: the readings, whether they arrived on time, the transformer meter, and the scores from the three checks above.
 
 - **Split by time.** It learns from days 0-14, its alarm threshold is set on days 15-20, and it is tested on days 21-27. A random split would leak, because neighbouring steps look almost the same.
-- **Same false-alarm budget as the rules.** Left alone, it flagged about 17 % of normal readings. It now raises an alarm only when it is confident enough to keep false alarms near 1 %, the same level as the rule-based checks.
+- **Same false-alarm budget as the rules.** Left alone, it flagged about 15 % of normal readings. It now raises an alarm only when it is confident enough to keep false alarms near 1 %, the same level as the rule-based checks.
 
 ## Results
 
@@ -81,12 +81,12 @@ Share of events where the detector gave the right answer at least once (300 epis
 | Situation | 1. WLS | 2. Peer check | 3. Peer + balance |
 |---|---|---|---|
 | Communication loss (any kind) | 100 % | 100 % | 100 % |
-| Real load change | 0 % (no such answer) | 0 %, called a **fault** in 55-81 % | **55-81 %** |
-| Meter fault: stuck | 0 % | 75 % | 30 % |
-| Meter fault: gain | 5 % | 30 % | 20 % |
-| Meter fault: slow drift | 5 % | 0 % | 0 % |
+| Real load change | 0 % (no such answer) | 0 %, called a **fault** in 48-81 % | **48-81 %** |
+| Meter fault: stuck | 0 % | 75 % | 35 % |
+| Meter fault: gain | 5 % | 30 % | 25 % |
+| Meter fault: slow drift | 5 % | 10 % | 0 % |
 | Attack: consistent | 0 % | 0 % | **50 %** |
-| Attack: naive | 0 % | 0 % | 27 % |
+| Attack: naive | 0 % | 0 % | 23 % |
 
 Confusion matrices, detection delays and test-week numbers are in `notebooks/03_results.ipynb`.
 
@@ -102,22 +102,22 @@ Confusion matrices, detection delays and test-week numbers are in `notebooks/03_
   ![Attack size](figures/attack_size.png)
 
 - **If the attacker could also change the transformer reading, nothing here could catch them.** The faked readings would then match a real load change everywhere.
-- **A gateway outage also hurts the meters that are still working.** When one gateway fails, about a quarter of the healthy meters lose at least one of their peers. In the worst case more than half do.
+- **A gateway outage also hurts the meters that are still working.** When one gateway fails, about 30 % of the healthy meters lose at least one of their peers. In the worst case more than half do.
 
 ### Rules vs classifier on the test weeks
 
-Days 21-27 only, at about the same false-alarm level (0.8 % and 1.0 % of normal readings). Share of events where the right class was given at least once:
+Days 21-27 only, at about the same false-alarm level (1.0 % and 0.7 % of normal readings). Share of events where the right class was given at least once:
 
 | Situation (test events) | 3. Peer + balance | 4. Classifier |
 |---|---|---|
-| Attack: consistent (7) | 43 % | **71 %** |
-| Attack: naive (7) | 57 % | 57 % |
+| Attack: consistent (7) | 43 % | **86 %** |
+| Attack: naive (7) | 43 % | 57 % |
 | Real load change: down (6) / up (8) | 33 % / 100 % | 100 % / 88 % |
 | Meter fault: stuck (5) | 20 % | **100 %** |
 | Meter fault: gain (5) | 60 % | 60 % |
-| Meter fault: slow drift (5) | 0 % | 40 % |
+| Meter fault: slow drift (5) | 0 % | 20 % |
 
-- **The classifier is better, but by less than these numbers suggest.** It hands out "load change" so freely that it would hit a random meter in about a quarter of normal episodes just by chance. For attacks the chance level is 7 %, so its 71 % there is a real gain.
+- **The classifier is better, but by less than these numbers suggest.** It hands out "load change" so freely that it would hit a random meter in about one normal episode in eight just by chance. For attacks the chance level is 7 %, so its 86 % there is a real gain.
 - **It mostly relies on four things:** whether the reading arrived on time, how far the meter drifted from its peers, whether the reading went flat, and whether the transformer total still adds up. The state-estimation residuals add almost nothing, which matches the finding above.
 
 ![Feature importance](figures/feature_importance.png)
@@ -129,18 +129,18 @@ The same study on SimBench's 2034 version of the feeder, in June: 58 customers a
 ![Transformer power, winter vs summer with solar](figures/pv_backflow.png)
 
 - **State estimation is not bothered by backflow.** The textbook check behaves exactly as in winter.
-- **The energy balance gets weaker at midday.** Meter error grows with the reading, so big solar outputs make the meters noisier exactly when the sun shines. At the same attack size, the plain balance catches fewer consistent attacks than in winter (for 1-2 kW fakes: 53 % instead of 87 %).
-- **Fix: let the balance check know how noisy the meters are at each moment.** Dividing the mismatch by the noise expected from the meters' own accuracy brings most of the sensitivity back (1-2 kW fakes: 53 % to 71 %) with no extra false alarms. In winter it changes almost nothing.
+- **The energy balance gets weaker at midday.** Meter error grows with the reading, so big solar outputs make the meters noisier exactly when the sun shines. At the same attack size, the plain balance catches fewer consistent attacks than in winter (for 1-2 kW fakes: 53 % instead of 89 %).
+- **Fix: let the balance check know how noisy the meters are at each moment.** Dividing the mismatch by the noise expected from the meters' own accuracy brings most of the sensitivity back (1-2 kW fakes: 53 % to 82 %) with no extra false alarms. In winter it changes almost nothing.
 
   ![Noise-aware energy balance](figures/attack_size_noise_aware.png)
 
-- **But the peer check is now the weak link.** The rule-based detector only asks the transformer after the peer check has flagged a meter, so per-event detection does not improve.
+- **But the peer check is now the weak link.** The rule-based detector only asks the transformer after the peer check has flagged a meter, so per-event detection barely improves (27 % to 28 % of attack events).
 - **Part of the summer drop is not about solar.** Summer demand is lower, so the simulated events are smaller in kW. Results have to be compared by event size.
 - **Solar-specific cases** (20 episodes each, all in daytime):
 
   | Case | What the detectors did |
   |---|---|
-  | Passing cloud (harmless) | The feeder-level tests stay quiet, since a real cloud keeps the transformer total consistent. The peer-based rules raise more per-meter false alarms during the cloud (about 1.5 % of meter-steps against 0.6 % on normal days). |
+  | Passing cloud (harmless) | The feeder-level tests stay quiet, since a real cloud keeps the transformer total consistent. The peer-based rules raise more per-meter false alarms during the cloud (about 1.8 % of meter-steps against 0.7 % on normal days). |
   | Inverter trips (a real change) | The peer + balance rule calls it a real load change in 80 % of cases, because the transformer confirms it. |
   | Attack started during a cloud | The cloud does not hide the attack from the energy balance: the cloud is real on both sides of the balance, so the fake still shows up as a mismatch of its own size. |
 
